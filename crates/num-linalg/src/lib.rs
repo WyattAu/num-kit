@@ -34,6 +34,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use libm::sqrt;
 
+#[cfg(kani)]
+mod verify;
+
 /// Row-major indexing helper: element (`row`, `col`) of an `n × n`
 /// matrix. Slicing is modulo-guarded (row < n, col < n by the
 /// callers' shape contracts).
