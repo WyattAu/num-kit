@@ -47,4 +47,8 @@ jobs:
         with:
           kani-version: "0.67.0"
           command: "cargo-kani"
-          args: "--workspace --all-features"
+          # Mirrors crates/num-linalg/REQUIREMENTS.md local evidence
+          # (kani 0.67.0): harnesses use #[kani::stub], which needs the
+          # unstable stubbing gate. No --all-features: local runs used
+          # default features.
+          args: "--workspace -Z stubbing"
