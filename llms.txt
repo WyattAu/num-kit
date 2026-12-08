@@ -1,10 +1,10 @@
 # num-kit
 
-> . Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+> Dense linear algebra with property-tested accuracy bounds: Gaussian elimination with partial pivoting, Cholesky for SPD, no-panic failure modes. Part of the WyattAu estate: https://wyattsnotes.wyattau.com
 
 ## Crates
 
-- [num-linalg](https://docs.rs/num-linalg): v?, 
+- [num-linalg](https://docs.rs/num-linalg): v0.1.0, Dense linear algebra with property-tested accuracy bounds: Gaussian elimination with partial pivoting, Cholesky for SPD, no-panic failure modes
 
 ## Docs
 
