@@ -6,7 +6,9 @@
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 // fixture values are small integers; f64 mantissa (52 bits) is exact
 
-use iai_callgrind::{black_box, library_benchmark, library_benchmark_group, main};
+use std::hint::black_box;
+
+use iai_callgrind::{library_benchmark, library_benchmark_group, main};
 use num_linalg::solve;
 
 fn system(n: usize) -> (Vec<f64>, Vec<f64>) {
