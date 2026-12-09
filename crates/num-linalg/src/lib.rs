@@ -100,22 +100,32 @@ pub fn solve(a: &[f64], b: &[f64], n: usize) -> Option<Vec<f64>> {
             return None; // structurally singular column
         }
         if pivot_row != k {
-            for col in 0..n {
-                let tmp = at(&m, n, k, col);
-                *at_mut(&mut m, n, k, col) = at(&m, n, pivot_row, col);
-                *at_mut(&mut m, n, pivot_row, col) = tmp;
-            }
+            // disjoint full-row swap: split at the later row's start
+            // (pivot_row > k here, so both index ranges are in bounds)
+            let (lo, hi) = m.split_at_mut(pivot_row * n);
+            lo[k * n..(k + 1) * n].swap_with_slice(&mut hi[..n]);
             let tmp = x[k];
             x[k] = x[pivot_row];
             x[pivot_row] = tmp;
         }
         // eliminate below the pivot
         let pivot = at(&m, n, k, k);
+        // split once per pivot: the pivot row becomes an immutable view,
+        // the rows below a mutable one — disjoint halves of `m`, so the
+        // inner loop is slice iteration LLVM can auto-vectorize instead
+        // of per-element bounds-checked `at()/at_mut()` calls.
+        // (rows_below holds (n-k-1)·n elements; prow_block holds (k+1)·n.)
+        let (prow_block, rows_below) = m.split_at_mut((k + 1) * n);
+        let prow_tail = &prow_block[k * n..(k + 1) * n][k..n];
         for row in (k + 1)..n {
-            let factor = at(&m, n, row, k) / pivot;
+            let factor = rows_below[(row - k - 1) * n + k] / pivot;
             if factor != 0.0 {
-                for col in k..n {
-                    *at_mut(&mut m, n, row, col) -= factor * at(&m, n, k, col);
+                let start = (row - k - 1) * n;
+                for (t, p) in rows_below[start..start + n][k..n]
+                    .iter_mut()
+                    .zip(prow_tail.iter())
+                {
+                    *t -= factor * p;
                 }
                 x[row] -= factor * x[k];
             }
@@ -126,8 +136,10 @@ pub fn solve(a: &[f64], b: &[f64], n: usize) -> Option<Vec<f64>> {
     #[allow(clippy::indexing_slicing)]
     for k in (0..n).rev() {
         let mut sum = x[k];
-        for col in (k + 1)..n {
-            sum -= at(&m, n, k, col) * x[col];
+        // row-slice zip: identical summation order, no per-element guards
+        let row = &m[k * n..(k + 1) * n];
+        for (mv, xv) in row[k + 1..].iter().zip(x[k + 1..].iter()) {
+            sum -= mv * xv;
         }
         x[k] = sum / at(&m, n, k, k);
     }
