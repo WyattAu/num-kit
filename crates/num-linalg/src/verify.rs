@@ -33,9 +33,23 @@
 //! - P5 residual bound (bounded instance): the documented
 //!   `‖Ax−b‖∞ ≤ 1e-9·‖b‖∞` holds for symbolic 2×2 diagonally-dominant
 //!   systems from the crate's own generator family.
+//! - P6 v0.2.0 decomposition guards: `qr`/`least_squares`/
+//!   `eigen_symmetric` refuse wrong shapes, `m < n`, `n == 0`,
+//!   non-finite entries and non-symmetry with `None` (never a panic).
+//!
+//! The v0.2.0 decompositions' FP claims (QR reconstruction, eigen
+//! residual) stay at the property tier: a symbolic run through the QR
+//! pipeline or the Jacobi sweep loop hits the CBMC wall (the sweep
+//! bound is 100 iterations of floatbv arithmetic; even the concrete
+//! accepting path under CBMC's float `sqrt` did not converge in
+//! ~15 minutes of SAT solving), so only the data-independent guard
+//! table is model-checked here.
 #![allow(dead_code)]
 
-use crate::{cholesky, determinant, inverse, matmul, norm_inf, residual_inf, solve};
+use crate::{
+    cholesky, determinant, eigen_symmetric, inverse, least_squares, matmul, norm_inf, qr,
+    residual_inf, solve,
+};
 
 /// Every public solver refuses a mismatched `n` with `None`.
 fn assert_all_refused(a: &[f64], a2: &[f64], b: &[f64], x: &[f64], n: usize) {
@@ -212,4 +226,52 @@ fn residual_bound_on_dominant_2x2_systems() {
     let r = residual_inf(&a, &x, &b, 2).expect("shapes ok");
     let bound = 1e-9 * norm_inf(&b).max(1.0);
     assert!(r <= bound, "documented residual bound: {r} > {bound}");
+}
+
+/// P6: v0.2.0 decomposition guards. The guard decisions are
+/// data-independent, so the harness enumerates the complete concrete
+/// case table (every decomposition × every wrong shape / `m < n` /
+/// non-finite / non-symmetric input); kani's value is the no-panic
+/// check across every guard path. Refusal-only (like P1): the
+/// accepting path and every FP-pipeline claim stay at the property
+/// tier (a CBMC run through QR/Jacobi's floatbv math does not
+/// converge — see the module docs).
+#[kani::proof]
+#[kani::unwind(8)]
+fn decomposition_guards_return_none_not_panics() {
+    let a = [1.0f64, 2.0, 3.0, 4.0]; // concrete 2×2, det = −2
+    let b = [1.0f64, 2.0];
+
+    assert_eq!(qr(&[], 0, 0), None, "n == 0");
+    assert_eq!(qr(&[1.0, 2.0], 1, 2), None, "m < n");
+    assert_eq!(qr(&a[..3], 2, 2), None, "a length");
+    assert_eq!(qr(&[1.0, f64::INFINITY], 2, 1), None, "non-finite");
+
+    assert_eq!(least_squares(&[], &[], 0, 0), None, "n == 0");
+    assert_eq!(least_squares(&[1.0, 2.0], &[1.0, 2.0], 2, 1), None, "m < n");
+    assert_eq!(least_squares(&a[..3], &b, 2, 2), None, "a length");
+    assert_eq!(least_squares(&a, &[1.0], 2, 2), None, "b length");
+    assert_eq!(
+        least_squares(&[f64::NAN], &[1.0], 1, 1),
+        None,
+        "non-finite a"
+    );
+    assert_eq!(
+        least_squares(&[1.0], &[f64::NAN], 1, 1),
+        None,
+        "non-finite b"
+    );
+
+    assert_eq!(eigen_symmetric(&[], 0), None, "n == 0");
+    assert_eq!(eigen_symmetric(&[1.0, 2.0], 2), None, "a length");
+    assert_eq!(
+        eigen_symmetric(&[f64::NAN, 0.0, 0.0, 1.0], 2),
+        None,
+        "non-finite"
+    );
+    assert_eq!(
+        eigen_symmetric(&[1.0, 2.0, 0.0, 1.0], 2),
+        None,
+        "non-symmetric"
+    );
 }

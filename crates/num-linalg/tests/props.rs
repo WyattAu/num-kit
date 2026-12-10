@@ -7,7 +7,20 @@
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 // fixture values are small integers; f64 mantissa (52 bits) is exact
 
-use num_linalg::{cholesky, determinant, inverse, matmul, residual_inf, solve};
+use num_linalg::{
+    cholesky, determinant, eigen_symmetric, inverse, least_squares, matmul, qr, residual_inf, solve,
+};
+
+/// Seeded xorshift source of values in [-1, 1] (the kit's fixture RNG).
+fn rng(seed: u64) -> impl FnMut() -> f64 {
+    let mut s = seed | 1;
+    move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        ((s >> 32) as f64 / f64::from(u32::MAX)) * 2.0 - 1.0
+    }
+}
 
 /// Diagonally-dominant system builder: `A[i][i] = Σ|row| + 1` from a
 /// random off-diagonal pattern, `b` random. Guarantees non-singularity
@@ -202,4 +215,219 @@ fn shape_mismatches_and_singularity() {
     // residual helper agrees with a hand computation
     let r = residual_inf(&[2.0, 0.0, 0.0, 2.0], &[1.0, 1.0], &[2.0, 2.0], 2).expect("shapes ok");
     assert_eq!(r, 0.0);
+}
+
+/// QR: `A = Q·R` and `QᵀQ = I` for random `m × n` (`m ≥ n`) matrices;
+/// `R` is exactly upper triangular.
+#[test]
+fn qr_reconstructs_and_is_orthonormal() {
+    for m in 1..=6usize {
+        for n in 1..=m {
+            let mut next = rng(0x9E37 ^ ((m * 8 + n) as u64));
+            let a: Vec<f64> = (0..m * n).map(|_| next()).collect();
+            let (q, r) = qr(&a, m, n).expect("well-formed dimensions");
+            assert_eq!(q.len(), m * n, "Q shape");
+            assert_eq!(r.len(), n * n, "R shape");
+            // A = Q·R (thin, m×n)
+            for i in 0..m {
+                for j in 0..n {
+                    let mut acc = 0.0;
+                    for k in 0..n {
+                        acc += q[i * n + k] * r[k * n + j];
+                    }
+                    assert!(
+                        (acc - a[i * n + j]).abs() <= 1e-12,
+                        "QR[{i},{j}] at {m}x{n}: {acc} vs {}",
+                        a[i * n + j]
+                    );
+                }
+            }
+            // QᵀQ = I
+            for i in 0..n {
+                for j in 0..n {
+                    let mut acc = 0.0;
+                    for k in 0..m {
+                        acc += q[k * n + i] * q[k * n + j];
+                    }
+                    let want = if i == j { 1.0 } else { 0.0 };
+                    assert!((acc - want).abs() <= 1e-12, "QtQ[{i},{j}] at {m}x{n}");
+                }
+            }
+            // exact upper-triangular shape (below-diagonal never written)
+            #[allow(clippy::float_cmp)]
+            let lower_is_zero = (0..n).all(|i| (0..i).all(|j| r[i * n + j] == 0.0));
+            assert!(lower_is_zero, "R lower triangle must be zero");
+        }
+    }
+}
+
+/// Least squares on exact-fit systems (`b = A·x*`): the residual bound
+/// `‖A·x − b‖∞ ≤ 1e-9·‖b‖∞` (the documented accuracy claim).
+#[test]
+fn least_squares_exact_fit_residual() {
+    for n in 1..=5usize {
+        for extra in 1..=3usize {
+            let m = n + extra;
+            let mut next = rng(0x5EED ^ ((n * 8 + extra) as u64));
+            let a: Vec<f64> = (0..m * n).map(|_| next()).collect();
+            let x_true: Vec<f64> = (0..n).map(|_| next()).collect();
+            let mut b = vec![0.0; m];
+            for i in 0..m {
+                let mut acc = 0.0;
+                for j in 0..n {
+                    acc += a[i * n + j] * x_true[j];
+                }
+                b[i] = acc;
+            }
+            let x = least_squares(&a, &b, n, m).expect("random A is full rank a.s.");
+            let mut worst = 0.0_f64;
+            for i in 0..m {
+                let mut acc = 0.0;
+                for j in 0..n {
+                    acc += a[i * n + j] * x[j];
+                }
+                worst = worst.max((acc - b[i]).abs());
+            }
+            let bn = b.iter().fold(0.0_f64, |acc, &v| acc.max(v.abs())).max(1.0);
+            assert!(
+                worst <= 1e-9 * bn,
+                "residual {worst} > {} at n={n} m={m}",
+                1e-9 * bn
+            );
+        }
+    }
+}
+
+/// The least-squares solution is stationary: `Aᵀ(A·x − b) ≈ 0` for an
+/// arbitrary right-hand side (the normal-equations optimality condition).
+#[test]
+fn least_squares_is_stationary() {
+    for n in 1..=4usize {
+        for m in (n + 1)..=(n + 3) {
+            let mut next = rng(0xA11CE ^ ((n * 8 + m) as u64));
+            let a: Vec<f64> = (0..m * n).map(|_| next()).collect();
+            let b: Vec<f64> = (0..m).map(|_| next()).collect();
+            let x = least_squares(&a, &b, n, m).expect("random A is full rank a.s.");
+            let mut grad = vec![0.0; n];
+            for i in 0..m {
+                let mut acc = 0.0;
+                for j in 0..n {
+                    acc += a[i * n + j] * x[j];
+                }
+                let ri = acc - b[i];
+                for j in 0..n {
+                    grad[j] += a[i * n + j] * ri;
+                }
+            }
+            let an = a.iter().fold(0.0_f64, |acc, &v| acc.max(v.abs())).max(1.0);
+            let bn = b.iter().fold(0.0_f64, |acc, &v| acc.max(v.abs())).max(1.0);
+            for (j, g) in grad.iter().enumerate() {
+                assert!(
+                    g.abs() <= 1e-10 * an * bn,
+                    "gradient[{j}] = {g} at n={n} m={m}"
+                );
+            }
+        }
+    }
+}
+
+/// Eigen: descending order, `A·v_j = λ_j·v_j` residual bound
+/// (`1e-10·‖A‖∞`), and orthonormal eigenvectors for random symmetric
+/// matrices up to n = 8.
+#[test]
+fn eigen_symmetric_residual_and_orthonormal() {
+    for n in 1..=8usize {
+        for seed in [1u64, 42, 777] {
+            let mut next = rng(seed ^ ((n as u64) << 8));
+            // symmetric A: mirror the upper triangle
+            let mut a = vec![0.0; n * n];
+            for i in 0..n {
+                for j in i..n {
+                    let x = next();
+                    a[i * n + j] = x;
+                    a[j * n + i] = x;
+                }
+            }
+            let (values, vectors) = eigen_symmetric(&a, n).expect("symmetric always converges");
+            assert_eq!(values.len(), n);
+            assert_eq!(vectors.len(), n * n);
+            for j in 1..n {
+                assert!(values[j - 1] >= values[j], "eigenvalues must descend");
+            }
+            let an = a.iter().fold(0.0_f64, |acc, &x| acc.max(x.abs())).max(1.0);
+            // residual A·v_j − λ_j·v_j
+            for j in 0..n {
+                for i in 0..n {
+                    let mut acc = 0.0;
+                    for k in 0..n {
+                        acc += a[i * n + k] * vectors[k * n + j];
+                    }
+                    let res = (acc - values[j] * vectors[i * n + j]).abs();
+                    assert!(res <= 1e-10 * an, "eigen residual[{i},{j}] = {res}");
+                }
+            }
+            // VᵀV = I
+            for i in 0..n {
+                for j in 0..n {
+                    let mut acc = 0.0;
+                    for k in 0..n {
+                        acc += vectors[k * n + i] * vectors[k * n + j];
+                    }
+                    let want = if i == j { 1.0 } else { 0.0 };
+                    assert!((acc - want).abs() <= 1e-10, "VtV[{i},{j}]");
+                }
+            }
+            // trace is preserved: Σλ = tr(A)
+            let trace_a: f64 = (0..n).map(|i| a[i * n + i]).sum();
+            let trace_l: f64 = values.iter().sum();
+            assert!((trace_a - trace_l).abs() <= 1e-10 * an * (n as f64).max(1.0));
+        }
+    }
+}
+
+/// Guard table for the v0.2.0 decompositions: wrong shapes, m < n,
+/// n == 0, non-finite entries, non-symmetry and rank deficiency are
+/// refused with None (never a panic).
+#[test]
+fn decomposition_guards_return_none() {
+    assert_eq!(qr(&[], 0, 0), None, "n == 0");
+    assert_eq!(qr(&[1.0, 2.0], 1, 2), None, "m < n");
+    assert_eq!(qr(&[1.0, 2.0], 3, 1), None, "a length mismatch");
+    assert_eq!(qr(&[f64::INFINITY], 1, 1), None, "non-finite");
+
+    assert_eq!(least_squares(&[], &[], 0, 0), None, "n == 0");
+    assert_eq!(least_squares(&[1.0, 2.0], &[1.0], 2, 1), None, "m < n");
+    assert_eq!(
+        least_squares(&[1.0, 2.0], &[1.0, 2.0], 1, 3),
+        None,
+        "a length"
+    );
+    assert_eq!(least_squares(&[1.0], &[], 1, 1), None, "b length");
+    assert_eq!(
+        least_squares(&[f64::NAN], &[1.0], 1, 1),
+        None,
+        "non-finite a"
+    );
+    assert_eq!(
+        least_squares(&[1.0], &[f64::NAN], 1, 1),
+        None,
+        "non-finite b"
+    );
+    // rank-deficient: the zero matrix has a zero R diagonal
+    assert_eq!(least_squares(&[0.0; 4], &[1.0, 2.0], 2, 2), None, "rank 0");
+
+    assert_eq!(eigen_symmetric(&[], 0), None, "n == 0");
+    assert_eq!(eigen_symmetric(&[1.0, 2.0], 2), None, "a length");
+    assert_eq!(
+        eigen_symmetric(&[f64::NAN, 0.0, 0.0, 1.0], 2),
+        None,
+        "non-finite"
+    );
+    assert_eq!(
+        eigen_symmetric(&[1.0, 2.0, 0.0, 1.0], 2),
+        None,
+        "grossly non-symmetric"
+    );
+    // within the symmetry tolerance is accepted
+    assert!(eigen_symmetric(&[1.0, 2.0 + 1e-15, 2.0, 1.0], 2).is_some());
 }
