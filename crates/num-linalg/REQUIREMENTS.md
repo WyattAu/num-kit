@@ -69,3 +69,13 @@ Not claimed. The shape guards are linear `usize` reasoning the
 numeric claims are floatbv statements Lean's reals would restate
 differently. Claim it only if a cross-crate theorem (e.g. plychart's
 solver substitution) needs it.
+
+## Measurement tier
+
+| Crate | Tier | Why | MS items N/A |
+|---|---|---|---|
+| num-linalg | T2 | Dense linear algebra; numeric correctness risk, no runtime service | MS-6 (no service or deployment to attach percentile budgets to), MS-7 (not distributed as a binary), MS-12 (no telemetry or sampling estimators) |
+
+All items not listed N/A apply at the T2 column of the measurement
+standard (MS-1 is this declaration; gating where the column marks G,
+advisory where it marks A).
