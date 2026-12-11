@@ -11,6 +11,7 @@ authors.workspace = true
 libm.workspace = true
 
 [dev-dependencies]
+alloc-kit = "=0.1.0"
 proptest.workspace = true
 iai-callgrind.workspace = true
 

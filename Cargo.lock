@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "alloc-kit"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3030b90103dc8fab0873a521e55cda5edfd2a6b570b5e2deae846f0abc1cf0a9"
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -257,6 +263,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 name = "num-linalg"
 version = "0.2.0"
 dependencies = [
+ "alloc-kit",
  "iai-callgrind",
  "libm",
  "proptest",
