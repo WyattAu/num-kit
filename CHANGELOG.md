@@ -1,5 +1,25 @@
 # Changelog
 
+## num-stats 0.1.0 (2026-12-12)
+
+New L0 leaf crate: the distribution and hypothesis toolkit.
+
+- `Normal`, `StudentT`, `ChiSquared`, `FisherF` - each with `pdf`,
+  `cdf` and `quantile` (inverse cdf; the t/chi²/F quantiles by
+  bisection to a documented relative tolerance, the normal via the
+  Acklam rational approximation plus one Newton polish).
+- `two_sided_p(t_stat, nu)`, `chi2_sf(x, k)` - hypothesis-test
+  p-values from the same kernels (tail-accurate forms).
+- `SplitMix64` (test-grade, not cryptographic), `bootstrap_indices`
+  and `resample` - deterministic bootstrap resampling with no RNG
+  dependency and no allocation.
+- `erf`/`erfc` - the error functions behind the normal cdf.
+
+Rigor: hardcoded published table values plus closed-form oracles
+(`tests/oracle.rs`), Simpson pdf-vs-cdf integration, monotone/roundtrip
+properties, kani guard harnesses, iai cdf/quantile benches. See
+`crates/num-stats/REQUIREMENTS.md`.
+
 ## num-linalg 0.2.0 (2026-12-10)
 
 Additive: the decompositions quant research uses.
