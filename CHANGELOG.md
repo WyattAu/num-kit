@@ -1,5 +1,30 @@
 # Changelog
 
+## num-timeseries 0.1.0 (2026-12-12)
+
+New L0 kit crate: the time-series estimators.
+
+- `acf(x, max_lag)` / `pacf(x, max_lag)` - the biased autocorrelation
+  function and the Durbin-Levinson partial autocorrelation (truncated
+  at the first non-positive recursion denominator).
+- `hurst(x)` - R/S analysis over power-of-two windows (8..=n/2),
+  least-squares log-log slope; `None` below 32 points.
+- `garch11_fit(returns)` - GARCH(1,1) Gaussian quasi-likelihood by a
+  variance-targeted grid plus pattern-search refinement
+  (`GarchParams { omega, alpha, beta }`, `alpha + beta < 1`);
+  `None` below 50 points or on non-convergence.
+- `engle_granger(y, x)` - cointegration: QR OLS of `y` on `[1, x]`,
+  ADF on the residual, Student-t p-value (`EngleGranger { beta,
+  adf_stat, p_value }`; the p-value is a documented approximation of
+  the Dickey-Fuller law).
+- `kalman_scalar(y, q, r)` - scalar local-level Kalman filter.
+
+Rigor: independent oracles (expanded-moments acf, Yule-Walker solve,
+Brownian synthetics, simulated GARCH recovery, constructed
+cointegrated pair, hand-computed Kalman steps), property tests over
+seeded series, kani guard harnesses, iai acf/GARCH benches. See
+`crates/num-timeseries/REQUIREMENTS.md`.
+
 ## num-stats 0.1.0 (2026-12-12)
 
 New L0 leaf crate: the distribution and hypothesis toolkit.
