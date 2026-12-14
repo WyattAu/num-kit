@@ -7,6 +7,10 @@
 
 // alloc-kit carries the counting allocator's unsafe impl; this test
 // installs it with no unsafe code of its own (the workspace forbids it).
+
+// wasmtime is run without a preopened dir and the budget file is read from
+// disk (io-lanes 2026-12-13): native-only.
+#![cfg(not(target_family = "wasm"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::indexing_slicing)] // fixture is a shape-checked builder
 #![allow(clippy::cast_precision_loss)] // n = 64: exact in f64
